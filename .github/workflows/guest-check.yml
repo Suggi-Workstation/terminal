@@ -23,9 +23,10 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out the pull request
+      - name: Check out the pull request (no persisted credentials)
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: List changed files and guest folders
@@ -165,6 +166,28 @@ jobs:
               echo "do not edit your own core files without operator approval. Not a blocker."
             fi
           done < "$RUNNER_TEMP/dirs.txt"
+
+      - name: Gate 6 -- Prompt-injection, hidden-text, and fork-path guard
+        if: ${{ !cancelled() && steps.list.outcome == 'success' }}
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          set -euo pipefail
+          FORK_ARGS=()
+          if [ "$IS_FORK" = "true" ]; then
+            FORK_ARGS+=(--fork-pr)
+          fi
+          git show "${BASE_SHA}:scripts/prompt-injection-guard.py" \
+            | python3 -I -B - \
+              --repo "$GITHUB_WORKSPACE" \
+              --mode pr \
+              --repo-kind terminal \
+              --base-sha "$BASE_SHA" \
+              --head-sha "$HEAD_SHA" \
+              "${FORK_ARGS[@]}"
 
       - name: Summary
         shell: bash
